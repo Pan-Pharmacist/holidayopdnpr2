@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ปฏิทินวันลาเภสัชกร</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src='https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.js'></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+    <style>
+        :root { --primary: #0ea5e9; --secondary: #f472b6; }
+        body { font-family: 'Sarabun', sans-serif; background-color: #f8fafc; color: #334155; }
+        .page-transition { animation: fadeUp 0.25s cubic-bezier(0.16, 1, 0.3, 1); }
+        @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        
+        /* --- ปฏิทินโฉมใหม่: สีฟ้าอ่อนละมุนตา --- */
+        .fc-event { 
+            border-radius: 6px !important; 
+            box-shadow: 0 1px 2px rgba(14, 165, 233, 0.05) !important; 
+            margin-bottom: 4px !important; 
+            overflow: hidden; 
+            transition: all 0.2s ease;
+            cursor: pointer;
+        }
+        .fc-event:hover { 
+            transform: scale(1.02); 
+            box-shadow: 0 4px 8px rgba(14, 165, 233, 0.15) !important; 
+            z-index: 10;
+        }
+        .fc-event-main { 
+            padding: 5px 6px; 
+            overflow: hidden; 
+            background: transparent !important;
+            text-shadow: none !important;
+        }
+        .evt-name { font-weight: 700; font-size: 0.85em; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #0369a1; }
+        .evt-type { font-size: 0.75em; opacity: 0.9; display: block; line-height: 1.2; margin-top: 1px; color: #0284c7; font-weight: 500; }
+        .evt-note { font-size: 0.7em; font-style: normal; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; background: rgba(255,255,255,0.65); padding: 2px 4px; border-radius: 4px; color: #075985; border: 1px solid rgba(255,255,255,0.7); }
+        
+        .fc-day-today { background-color: #f0f9ff !important; }
+
+        /* --- วันเสาร์-อาทิตย์: พื้นหลังสีเทาอ่อน --- */
+        .fc-day-sat, .fc-day-sun { background-color: #f1f5f9 !important; }
+        .fc-day-sat .fc-daygrid-day-number, .fc-day-sun .fc-daygrid-day-number { color: #64748b !important; font-weight: bold; }
+
+        /* --- วันหยุดนักขัตฤกษ์: ป้ายสีแดงโดดเด่น --- */
+        .holiday-evt {
+            background-color: #fee2e2 !important; 
+            border-color: #fca5a5 !important; 
+            box-shadow: none !important;
+            cursor: default !important;
+            opacity: 0.95;
+        }
+        .holiday-evt:hover { transform: none !important; box-shadow: none !important; z-index: 1; opacity: 1; }
+        
+        /* Badge สำหรับยอดรวมวัน */
+        .day-count-badge {
+    position: absolute;
+    top: 4px;
+    left: 6px;
+    background: #ef4444;
+    color: white;
+    border-radius: 99px;
+    min-width: 20px;
+    height: 20px;
+    font-size: 0.75rem;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-weight: bold;
+    padding: 0 5px;
+    z-index: 5;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.12);
+    pointer-events: none;
+}
+        
+        /* Loader เต็มจอ */
+        .loading-overlay { position: fixed; inset: 0; background: rgba(255,255,255,0.7); backdrop-filter: blur(4px); z-index: 9999; display: flex; justify-content: center; align-items: center; transition: opacity 0.3s; }
+    </style>
+</head>
+<body class="overflow-hidden h-screen w-screen flex text-slate-700 relative">
+
+    <!-- แถบแจ้งเตือนการดึงข้อมูลเบื้องหลัง -->
+    <div id="syncIndicator" class="fixed top-4 right-4 bg-sky-100/90 backdrop-blur text-sky-700 px-4 py-2 rounded-full text-xs font-bold shadow-sm z-[100] flex items-center gap-2 transform translate-y-[-150%] transition-transform duration-300 border border-sky-200">
+        <i class="fa-solid fa-rotate fa-spin"></i> กำลังอัปเดตข้อมูล...
+    </div>
+
+    <!-- Main Content -->
+    <main id="main" class="flex-1 h-full overflow-y-auto p-4 md:p-6 bg-[#f8fafc] flex flex-col">
+        <!-- Initial Loader -->
+        <div id="loader" class="loading-overlay">
+            <div class="flex flex-col items-center bg-white/80 p-8 rounded-3xl shadow-2xl backdrop-blur-md border border-white">
+                <div class="animate-spin rounded-full h-12 w-12 border-4 border-sky-100 border-t-sky-500 mb-4"></div>
+                <span class="text-slate-600 font-bold text-sm animate-pulse" id="loaderText">กำลังโหลดปฏิทินวันลา...</span>
+            </div>
+        </div>
+
+        <!-- Header บอกชื่อระบบแบบกะทัดรัด -->
+        <div class="flex flex-wrap justify-between items-center mb-4 px-2">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-sky-500 rounded-xl text-white flex items-center justify-center text-lg shadow-md">
+                    <i class="fa-regular fa-calendar-days"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg md:text-xl font-bold text-slate-800 leading-tight">ปฏิทินวันลาเภสัชกร</h1>
+                    <p class="text-xs text-slate-500">กลุ่มงานเภสัชกรรม งานผู้ป่วยนอก (โหมดตรวจสอบข้อมูล)</p>
+                </div>
+            </div>
+            <button onclick="refreshCalendar()" class="bg-white border border-slate-200 text-sky-600 hover:bg-sky-50 px-4 py-2 rounded-xl text-xs font-bold shadow-sm transition flex items-center gap-2">
+                <i class="fa-solid fa-rotate-right"></i> รีเฟรชข้อมูล
+            </button>
+        </div>
+
+        <!-- Calendar -->
+        <div id="view-calendar" class="page-transition flex-1 flex flex-col min-h-0">
+            <div class="bg-white p-4 md:p-6 rounded-3xl shadow-sm border border-slate-100 flex-1 relative">
+                <div id="calendar" class="h-full"></div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        const API = 'https://script.google.com/macros/s/AKfycbybKf1Lj6d3WU1jFTxebBaR6KA8ojdZ8d5ZgROR83uRbq4__3kj4fCee7h--1JBR2JX8g/exec'; 
+
+        let DATA = null, CAL = null;
+
+        function toggleSync(show) {
+            const el = document.getElementById('syncIndicator');
+            if (show) el.classList.remove('translate-y-[-150%]');
+            else el.classList.add('translate-y-[-150%]');
+        }
+
+        async function req(body, silent = false) {
+            const loader = document.getElementById('loader');
+            
+            if (!silent) loader?.classList.remove('hidden');
+            else toggleSync(true);
+
+            try {
+                if (!API || !API.endsWith('/exec')) {
+                    throw new Error('API URL ไม่ถูกต้อง');
+                }
+
+                const controller = new AbortController();
+                const timeout = setTimeout(() => controller.abort(), 20000);
+
+                const response = await fetch(API, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify(body),
+                    signal: controller.signal
+                });
+
+                clearTimeout(timeout);
+                const text = await response.text();
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${text.slice(0, 200)}`);
+                }
+
+                let data;
+                try {
+                    data = JSON.parse(text);
+                } catch (e) {
+                    throw new Error('Server ส่งข้อมูลไม่ใช่ JSON: ' + text.slice(0, 200));
+                }
+
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+                return data;
+
+            } catch (e) {
+                console.error('API Error:', { action: body.action, message: e.message });
+                return {
+                    success: false,
+                    error: true,
+                    message: e.name === 'AbortError' ? 'เชื่อมต่อหมดเวลา กรุณาลองใหม่' : e.message || 'เกิดข้อผิดพลาดในการเชื่อมต่อ'
+                };
+            } finally {
+                if (!silent) loader?.classList.add('hidden');
+                else toggleSync(false);
+            }
+        }
+
+        // โหลดข้อมูลตั้งต้น (เช่น วันหยุดนักขัตฤกษ์) และเปิดปฏิทินทันทีเมื่อเปิดหน้าเว็บ
+        window.addEventListener('DOMContentLoaded', async () => {
+            const initRes = await req({ action: 'init' }, false);
+            if (initRes && !initRes.error) {
+                DATA = initRes;
+            }
+            loadCalView();
+        });
+
+        function refreshCalendar() {
+            if (CAL) {
+                CAL.refetchEvents();
+            } else {
+                loadCalView();
+            }
+        }
+
+        async function loadCalView() {
+            if (CAL) { CAL.destroy(); CAL = null; }
+            CAL = new FullCalendar.Calendar(document.getElementById('calendar'), {
+                initialView: 'dayGridMonth', 
+                locale: 'th', 
+                height: '100%',
+                weekends: true,
+                headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,listMonth' },
+                dayMaxEventRows: false,
+                events: async (info, success) => {
+                    try {
+                        // ล้าง badge เดิมก่อนโหลดช่วงเดือนใหม่
+                        document.querySelectorAll('.day-count-badge').forEach(b => b.remove());
+
+                        const leaves = await req({ action: 'calendar', start: info.startStr, end: info.endStr }, true);
+                        if (!Array.isArray(leaves)) return success([]); 
+                        
+                        const dayGroups = {};
+                        leaves.forEach(l => {
+                            if (!dayGroups[l.start]) dayGroups[l.start] = [];
+                            dayGroups[l.start].push(l);
+                        });
+                        
+                        const processedLeaves = [];
+                        const counts = {};
+                        for (let date in dayGroups) {
+                            dayGroups[date].sort((a, b) => (a.extendedProps.sortId || 0) - (b.extendedProps.sortId || 0));
+                            dayGroups[date].forEach((l, index) => {
+                                l.title = `${index + 1}. ${l.title}`; 
+                                l.backgroundColor = '#e0f2fe'; 
+                                l.borderColor = '#bae6fd';
+                                l.textColor = '#0369a1';
+                                processedLeaves.push(l);
+                            });
+                            counts[date] = dayGroups[date].length;
+                        }
+                        window.calendarCounts = counts; 
+                        
+                        // อัปเดตตัวเลข Badge บนช่องวันที่ที่มีคนลา
+                        setTimeout(() => {
+                            document.querySelectorAll('.fc-daygrid-day').forEach(cell => {
+                                const dateStr = cell.getAttribute('data-date');
+                                if (dateStr && window.calendarCounts && window.calendarCounts[dateStr]) {
+                                    const frame = cell.querySelector('.fc-daygrid-day-top');
+                                    if (frame && !frame.querySelector('.day-count-badge')) {
+                                        const badge = document.createElement('div');
+                                        badge.className = 'day-count-badge';
+                                        badge.innerText = window.calendarCounts[dateStr];
+                                        frame.appendChild(badge);
+                                    }
+                                }
+                            });
+                        }, 50);
+
+                        let hols = [];
+                        if (DATA && DATA.holidays) {
+                            hols = DATA.holidays.map(h => ({ 
+                                title: h.name,
+                                start: h.date, 
+                                classNames: ['holiday-evt'],
+                                allDay: true
+                            }));
+                        }
+                        success([...processedLeaves, ...hols]);
+                    } catch (e) { console.error(e); success([]); }
+                },
+                eventContent: function(arg) {
+                    if (arg.event.classNames.includes('holiday-evt')) {
+                        return { html: `<div class="p-1 text-center text-red-700 font-bold text-xs whitespace-normal leading-tight"><i class="fa-solid fa-star text-red-500 mr-1"></i>${arg.event.title}</div>` };
+                    }
+                    
+                    if (arg.event.display === 'background') return;
+                    const { type, note } = arg.event.extendedProps;
+                    return { html: `<div class="fc-event-main"><span class="evt-name">${arg.event.title}</span><span class="evt-type">${type}</span>${note ? `<span class="evt-note">${note}</span>` : ''}</div>` };
+                },
+                eventClick: function(info) {
+                    if (info.event.classNames.includes('holiday-evt')) return;
+                    const { type, note } = info.event.extendedProps;
+                    Swal.fire({
+                        title: info.event.title,
+                        html: `
+                            <div class="text-left text-sm space-y-2 mt-2 bg-slate-50 p-4 rounded-xl border border-slate-100">
+                                <p><span class="font-bold text-slate-600">ประเภทการลา:</span> <span class="text-sky-600 font-bold">${type || '-'}</span></p>
+                                <p><span class="font-bold text-slate-600">วันที่ลา:</span> ${info.event.startStr}</p>
+                                <p><span class="font-bold text-slate-600">หมายเหตุ:</span> ${note || '-'}</p>
+                            </div>
+                        `,
+                        confirmButtonText: 'ปิด',
+                        confirmButtonColor: '#0ea5e9'
+                    });
+                }
+            });
+            CAL.render();
+        }
+    </script>
+</body>
+</html>
